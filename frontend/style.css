@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import './style.css';
+
+const API = '/api/';
+function url(query) {
+  const [name, ...rest] = query.split('&');
+  const file = { login: 'auth.php?action=login', logout: 'auth.php?action=logout', me: 'auth.php?', public: 'results.php?' }[name] || `${name}.php?`;
+  return API + file + (rest.length ? '&' + rest.join('&') : '');
+}
+async function api(query, method = 'GET', body) {
+  const res = await fetch(url(query), { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+const send = (query, method, body, then) => api(query, method, body).then(then).catch(e => alert(e.message));
+function useData(query, every) {
+  const [data, setData] = useState(null);
+  const load = () => query && api(query).then(setData).catch(() => setData(null));
+  useEffect(() => { load(); if (every) { const t = setInterval(load, every); return () => clearInterval(t); } }, [query]);
+  return [data, load];
+}
+const fields = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)); };
+const Select = ({ name, list, label = 'name', ...p }) => (
+  <select name={name} required {...p}><option value="">Choose {name.replace('_id', '')}</option>
+    {list?.map(x => <option key={x.id} value={x.id}>{x[label]}</option>)}</select>
+);
+const Picker = ({ value, set }) => {
+  const [list] = useData('public');
+  return <Select name="raffle_id" list={list} label="title" value={value} onChange={e => set(e.target.value)} />;
+};
+
+function Raffles({ user }) {
+  const admin = user.role === 'admin';
+  const [list, load] = useData('raffles');
+  const [users] = useData(admin ? 'users' : null);
+  const add = e => { const f = e.target; send('raffles', 'POST', fields(e), () => { f.reset(); load(); }); };
+  const edit = r => {
+    const title = prompt('Title', r.title), draw_date = title && prompt('Draw date (YYYY-MM-DD)', r.draw_date);
+    if (draw_date) send(`raffles&id=${r.id}`, 'PUT', { title, draw_date }, load);
+  };
+  return <>
+    {admin && <form className="row" onSubmit={add}><input name="title" placeholder="Raffle title" required /><input name="draw_date" type="date" required /><button>Add raffle</button></form>}
+    <div className="cards">{list?.map(r => <div className="card" key={r.id}>
+      <h3>{r.title}</h3><p>Draw date: {r.draw_date}</p>
+      {admin && <>
+        <div className="row"><button className="ghost" onClick={() => edit(r)}>Edit</button>
+          <button className="ghost" onClick={() => confirm('Delete raffle?') && send(`raffles&id=${r.id}`, 'DELETE', {}, load)}>Delete</button></div>
+        <Prizes raffle={r.id} sellers={users?.filter(u => u.role === 'seller')} />
+      </>}
+    </div>)}</div>
+  </>;
+}
+
+function Prizes({ raffle, sellers }) {
+  const [prizes, load] = useData(`prizes&raffle_id=${raffle}`);
+  const [assigned, reload] = useData(`sellers&raffle_id=${raffle}`);
+  const add = () => { const name = prompt('Prize name'); if (name) send('prizes', 'POST', { raffle_id: raffle, name }, load); };
+  const edit = p => { const name = prompt('Prize name', p.name); if (name) send(`prizes&id=${p.id}`, 'PUT', { name }, load); };
+  return <>
+    {prizes?.map(p => <div className="row" key={p.id}><span>{p.name}</span><button className="ghost" onClick={() => edit(p)}>Edit</button><button className="ghost" onClick={() => send(`prizes&id=${p.id}`, 'DELETE', {}, load)}>Remove</button></div>)}
+    <button onClick={add}>Add prize</button><p>Sellers</p>
+    {sellers?.map(s => {
+      const on = assigned?.some(a => a.seller_id == s.id);
+      return <label className="row" key={s.id}><input type="checkbox" checked={!!on} onChange={() => on
+        ? send(`sellers&raffle_id=${raffle}&id=${s.id}`, 'DELETE', {}, reload)
+        : send('sellers', 'POST', { raffle_id: raffle, seller_id: s.id }, reload)} />{s.name}</label>;
+    })}
+  </>;
+}
+
+function Tickets({ user }) {
+  const [q, setQ] = useState(''), [page, setPage] = useState(1);
+  const [data, load] = useData(`tickets&q=${encodeURIComponent(q)}&page=${page}`);
+  const [raffles] = useData('raffles');
+  const [buyers] = useData(user.role === 'buyer' ? null : 'users');
+  const add = e => { const f = e.target; send('tickets', 'POST', fields(e), () => { f.reset(); load(); }); };
+  const edit = t => { const number = prompt('Ticket number', t.number); if (number) send(`tickets&id=${t.id}`, 'PUT', { number, buyer_id: t.buyer_id }, load); };
+  return <>
+    {user.role === 'seller' && <form className="row" onSubmit={add}>
+      <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
+      <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Record sale</button></form>}
+    <div className="row"><input placeholder="Search number or buyer" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} /></div>
+    <div className="card scroll"><table><thead><tr><th>No.</th><th>Raffle</th><th>Buyer</th><th></th></tr></thead>
+      <tbody>{data?.rows.map(t => <tr key={t.id}><td>{t.number}</td><td>{t.raffle}</td><td>{t.buyer}</td><td>{user.role !== 'buyer' && <>
+        <button className="ghost" onClick={() => edit(t)}>Edit</button> <button className="ghost" onClick={() => confirm('Delete ticket?') && send(`tickets&id=${t.id}`, 'DELETE', {}, load)}>Delete</button></>}</td></tr>)}</tbody></table></div>
+    {data?.total > 20 && <div className="row"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>Page {page}<button disabled={page * 20 >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>}
+  </>;
+}
+
+// Public live results; the admin also gets the draw controls.
+function Results({ admin }) {
+  const [raffle, setRaffle] = useState('');
+  const [data, load] = useData(raffle && `public&raffle_id=${raffle}`, 3000);
+  const note = d => { const text = prompt('Note (e.g. claimed)', d.note); if (text) send(`draws&id=${d.id}`, 'PUT', { note: text }, load); };
+  return <>
+    <div className="row"><Picker value={raffle} set={setRaffle} /></div>
+    {admin && <div className="row">{data?.prizes.filter(p => !data.draws.some(d => d.prize_id == p.id)).map(p =>
+      <button key={p.id} onClick={() => send('draws', 'POST', { prize_id: p.id }, load)}>Draw {p.name}</button>)}</div>}
+    <div className="cards">{data?.draws.map(d => <div className="card" key={d.id}>
+      <p>{d.prize || 'Voided draw'}</p><p className="big">#{d.number}</p><p>{d.winner}</p><small>{d.note}</small>
+      {admin && <div className="row"><button className="ghost" onClick={() => note(d)}>Note</button>
+        {d.prize_id && <button className="ghost" onClick={() => confirm('Void this draw?') && send(`draws&id=${d.id}`, 'DELETE', {}, load)}>Void</button>}</div>}
+    </div>)}</div>
+  </>;
+}
+
+function Users() {
+  const [list, load] = useData('users');
+  const add = e => { const f = e.target; send('users', 'POST', fields(e), () => { f.reset(); load(); }); };
+  return <>
+    <form className="row" onSubmit={add}><input name="name" placeholder="Name" required /><input name="email" type="email" placeholder="Email" required />
+      <input name="password" type="password" placeholder="Password" required /><select name="role"><option>buyer</option><option>seller</option></select><button>Add user</button></form>
+    <div className="card scroll"><table><tbody>{list?.map(u => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role}</td></tr>)}</tbody></table></div>
+  </>;
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState(location.hash === '#live' ? 'Live draw' : 'Raffles');
+  useEffect(() => { api('me').then(setUser).catch(() => {}); }, []);
+  const login = e => send('login', 'POST', fields(e), setUser);
+
+  if (!user && page === 'Live draw') return <main><header><h1>RaffleTanaw live draw</h1><button onClick={() => setPage('Raffles')}>Sign in</button></header><Results /></main>;
+  if (!user) return <form className="login" onSubmit={login}>
+    <h1>RaffleTanaw</h1><input name="email" type="email" placeholder="Email" required /><input name="password" type="password" placeholder="Password" required />
+    <button>Sign in</button>
+    <small>Demo access (password: password)<br />admin@raffle.test<br />seller@raffle.test<br />buyer@raffle.test</small>
+    <button type="button" className="ghost" onClick={() => setPage('Live draw')}>Watch live draw</button>
+    <small>Developed by Chriel Jhon M. Umas-as</small></form>;
+
+  const pages = ['Raffles', 'Tickets', 'Live draw', ...(user.role === 'admin' ? ['Users'] : [])];
+  return <div className="app">
+    <aside><h2>RaffleTanaw</h2>{pages.map(p => <button key={p} className={p === page ? '' : 'ghost'} onClick={() => setPage(p)}>{p}</button>)}<small>Developed by Chriel Jhon M. Umas-as</small></aside>
+    <main><header><h1>{page}</h1><span>{user.name} ({user.role})</span><button className="ghost" onClick={() => send('logout', 'POST', {}, () => { setUser(null); setPage('Raffles'); })}>Logout</button></header>
+      {page === 'Raffles' && <Raffles user={user} />}
+      {page === 'Tickets' && <Tickets user={user} />}
+      {page === 'Live draw' && <Results admin={user.role === 'admin'} />}
+      {page === 'Users' && <Users />}
+    </main></div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);

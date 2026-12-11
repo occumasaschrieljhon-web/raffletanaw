@@ -1,0 +1,5 @@
+# Local database settings: never push this file.
+api/config.local.php
+config.php
+node_modules
+dist

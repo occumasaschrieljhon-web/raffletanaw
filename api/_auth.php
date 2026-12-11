@@ -1,0 +1,43 @@
+<?php
+// Shared by every endpoint: session, input, role checks, raffle locks.
+require_once __DIR__ . '/db.php';
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax']);
+session_start();
+
+function out($data, $code = 200) { json_out($data, $code); }
+function fail($msg, $code = 422) { json_out(['error' => $msg], $code); }
+
+set_exception_handler(function (Throwable $e) {
+  if ($e instanceof PDOException && $e->getCode() === '23000') fail('Duplicate or still in use', 409);
+  error_log($e->getMessage());
+  fail('Server error', 500);
+});
+
+function q($sql, $args = []) { $s = db()->prepare($sql); $s->execute($args); return $s; }
+
+$id = (int)($_GET['id'] ?? 0);
+$rid = (int)($_GET['raffle_id'] ?? 0);
+$m = $_SERVER['REQUEST_METHOD'];
+if ($m !== 'GET' && stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) fail('JSON only', 415);
+$in = json_in();
+
+function val($k) { global $in; $v = trim((string)($in[$k] ?? '')); if ($v === '') fail("$k is required"); return $v; }
+function role(...$roles) {
+  $u = q('SELECT id, name, email, role FROM users WHERE id=?', [$_SESSION['user_id'] ?? 0])->fetch();
+  if (!$u) fail('Please sign in', 401);
+  if ($roles && !in_array($u['role'], $roles)) fail('Not allowed', 403);
+  return $u;
+}
+// Locks the raffle row so ticket sales and draws cannot run at the same time.
+function lockRaffle($raffle) {
+  if (!q('SELECT id FROM raffles WHERE id=? FOR UPDATE', [$raffle])->fetch()) fail('Raffle not found', 404);
+}
+function openRaffle($raffle) {
+  lockRaffle($raffle);
+  if (q('SELECT 1 FROM draws WHERE raffle_id=?', [$raffle])->fetch()) fail('Draw already started; tickets are locked');
+}
+function assigned($raffle, $u) {
+  if ($u['role'] === 'seller' && !q('SELECT 1 FROM raffle_sellers WHERE raffle_id=? AND seller_id=?', [$raffle, $u['id']])->fetch())
+    fail('Raffle not assigned to you', 403);
+}
+
