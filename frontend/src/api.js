@@ -19,7 +19,12 @@ function url(query) {
   return API + file + (rest.length ? '&' + rest.join('&') : '');
 }
 export async function api(query, method = 'GET', body) {
-  const res = await fetch(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  } catch {
+    throw new Error('Cannot reach the API. The server or its tunnel is offline.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof data.error === 'string' ? data.error : data.error?.message;
