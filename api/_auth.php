@@ -1,7 +1,29 @@
 <?php
 // Shared by every endpoint: session, input, role checks, raffle locks.
 require_once __DIR__ . '/db.php';
-session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax']);
+
+// The React app may run on another domain (Vercel). Allow the origins listed in the config.
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$allowed = load_config()['allowed_origins'] ?? [];
+if ($origin !== '' && in_array($origin, $allowed, true)) {
+  header('Access-Control-Allow-Origin: ' . $origin);
+  header('Access-Control-Allow-Credentials: true');
+  header('Vary: Origin');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+  header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+  header('Access-Control-Allow-Headers: Content-Type');
+  http_response_code(204);
+  exit;
+}
+// A cross-site cookie needs SameSite=None and Secure, and that needs HTTPS.
+$apiHost = $_SERVER['HTTP_HOST'] ?? '';
+$crossSite = $origin !== '' && parse_url($origin, PHP_URL_HOST) !== strtok($apiHost, ':');
+session_set_cookie_params([
+  'httponly' => true,
+  'samesite' => $crossSite ? 'None' : 'Lax',
+  'secure' => $crossSite ? true : (!empty($_SERVER['HTTPS'])),
+]);
 session_start();
 
 function out($data, $code = 200) { json_out($data, $code); }

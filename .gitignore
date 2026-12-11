@@ -3,3 +3,6 @@ api/config.local.php
 config.php
 node_modules
 dist
+
+.vercel
+.env*
