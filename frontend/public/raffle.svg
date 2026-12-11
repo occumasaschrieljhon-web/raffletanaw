@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1c1c1c"/>
+  <path d="M18 14h28a4 4 0 0 1 4 4v9a5 5 0 0 0 0 10v9a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4v-9a5 5 0 0 0 0-10v-9a4 4 0 0 1 4-4z" fill="#e0474c"/>
+  <path d="M40 18v28" stroke="#1c1c1c" stroke-width="2" stroke-dasharray="3 4"/>
+  <text x="28" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">R</text>
+</svg>
