@@ -1,14 +1,17 @@
 // The PHP API address. Order of use:
-//   1. ?api=https://... in the page link (saved in this browser for later visits)
-//   2. VITE_API_URL (set in Vercel project settings)
+//   1. VITE_API_URL (set in Vercel project settings)
+//   2. ?api=https://... in the page link (saved in this browser for later visits)
 //   3. the local dev proxy at /api/
+// VITE_API_URL comes first so an old saved address cannot win over the deploy.
 function apiBase() {
+  const fromEnv = import.meta.env.VITE_API_URL;
+  if (fromEnv) return fromEnv;
   try {
     const fromLink = new URLSearchParams(location.search).get('api');
     if (fromLink) { localStorage.setItem('apiUrl', fromLink); return fromLink; }
-    return import.meta.env.VITE_API_URL || localStorage.getItem('apiUrl') || '/api/';
+    return localStorage.getItem('apiUrl') || '/api/';
   } catch {
-    return import.meta.env.VITE_API_URL || '/api/';
+    return '/api/';
   }
 }
 const API = apiBase().replace(/\/*$/, '/');

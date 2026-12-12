@@ -2,5 +2,8 @@
   "installCommand": "npm install --prefix frontend",
   "buildCommand": "npm run build --prefix frontend",
   "outputDirectory": "frontend/dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://won-bridal-baghdad-base.trycloudflare.com/chrieljhon/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
