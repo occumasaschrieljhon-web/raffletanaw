@@ -23,11 +23,26 @@ function url(query) {
   const file = { login: 'auth.php?action=login', logout: 'auth.php?action=logout', me: 'auth.php?', public: 'results.php?' }[name] || `${name}.php?`;
   return API + file + (rest.length ? '&' + rest.join('&') : '');
 }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// A free tunnel sometimes drops one request. Try again before we show an error.
+async function attempt(target, init) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(target, init);
+      if (res.status < 500) return res;
+      last = res;
+    } catch (e) { last = e; }
+    if (i < 2) await wait(700);
+  }
+  if (last instanceof Error) throw last;
+  return last;
+}
 export async function api(query, method = 'GET', body) {
   if (noAddress) throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
   let res;
   try {
-    res = await fetch(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    res = await attempt(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   } catch {
     throw new Error('Cannot reach the API. The server or its tunnel is offline.');
   }
