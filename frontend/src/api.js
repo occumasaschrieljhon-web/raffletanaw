@@ -15,6 +15,8 @@ function apiBase() {
   }
 }
 const API = apiBase().replace(/\/*$/, '/');
+// Vercel answers 403 for any /api/ path, so a missing address must fail clearly.
+const noAddress = API === '/api/' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
 function url(query) {
   const [name, ...rest] = query.split('&');
@@ -22,6 +24,7 @@ function url(query) {
   return API + file + (rest.length ? '&' + rest.join('&') : '');
 }
 export async function api(query, method = 'GET', body) {
+  if (noAddress) throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
   let res;
   try {
     res = await fetch(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
@@ -31,6 +34,7 @@ export async function api(query, method = 'GET', body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof data.error === 'string' ? data.error : data.error?.message;
+    if (res.status === 403) throw new Error('The API said 403. The Vercel site cannot run PHP, so VITE_API_URL must point to a live PHP server or tunnel.');
     throw new Error(detail || `API returned ${res.status}. Check that VITE_API_URL points to your PHP API.`);
   }
   return data;
