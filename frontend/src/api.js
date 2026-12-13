@@ -1,28 +1,53 @@
-// The PHP API address. Order of use:
-//   1. VITE_API_URL (set in Vercel project settings)
-//   2. ?api=https://... in the page link (saved in this browser for later visits)
-//   3. the local dev proxy at /api/
-// VITE_API_URL comes first so an old saved address cannot win over the deploy.
-function apiBase() {
-  const fromEnv = import.meta.env.VITE_API_URL;
-  if (fromEnv) return fromEnv;
+// The PHP API address. The tunnel address changes when the tunnel restarts,
+// so the site reads the current address from a small text file in this repo
+// (api-address.txt). Then it falls back to the deployed setting.
+// Order of use:
+//   1. ?api=https://... at the end of the page link (saved in this browser)
+//   2. api-address.txt in the GitHub repo (kept fresh by scripts/api-tunnel.sh)
+//   3. VITE_API_URL from the Vercel project settings
+//   4. the local dev proxy at /api/
+const ADDRESS_FILE =
+  'https://raw.githubusercontent.com/occumasaschrieljhon-web/raffletanaw/main/api-address.txt';
+
+const clean = value => (value || '').trim().replace(/\/*$/, '/');
+
+// Read api-address.txt. Give up after 2 seconds so a bad network cannot block the app.
+async function fromRepo() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 2000);
   try {
-    const fromLink = new URLSearchParams(location.search).get('api');
-    if (fromLink) { localStorage.setItem('apiUrl', fromLink); return fromLink; }
-    return localStorage.getItem('apiUrl') || '/api/';
+    const res = await fetch(ADDRESS_FILE + '?t=' + Date.now(), { signal: stop.signal, cache: 'no-store' });
+    if (!res.ok) return '';
+    const line = (await res.text()).split('\n')[0].trim();
+    return /^https?:\/\//.test(line) ? clean(line) : '';
   } catch {
-    return '/api/';
+    return '';
+  } finally {
+    clearTimeout(timer);
   }
 }
-const API = apiBase().replace(/\/*$/, '/');
-// Vercel answers 403 for any /api/ path, so a missing address must fail clearly.
-const noAddress = API === '/api/' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
-function url(query) {
-  const [name, ...rest] = query.split('&');
-  const file = { login: 'auth.php?action=login', logout: 'auth.php?action=logout', me: 'auth.php?', public: 'results.php?' }[name] || `${name}.php?`;
-  return API + file + (rest.length ? '&' + rest.join('&') : '');
+let pending = null;
+function apiBase() {
+  if (pending) return pending;
+  pending = (async () => {
+    const fromLink = new URLSearchParams(location.search).get('api');
+    if (fromLink) {
+      localStorage.setItem('apiUrl', fromLink);
+      return clean(fromLink);
+    }
+    const repo = await fromRepo();
+    if (repo) {
+      localStorage.setItem('apiUrl', repo);
+      return repo;
+    }
+    const fromEnv = import.meta.env.VITE_API_URL;
+    if (fromEnv) return clean(fromEnv);
+    return clean(localStorage.getItem('apiUrl') || '/api/');
+  })();
+  return pending;
 }
+
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // A free tunnel sometimes drops one request. Try again before we show an error.
 async function attempt(target, init) {
@@ -38,13 +63,24 @@ async function attempt(target, init) {
   if (last instanceof Error) throw last;
   return last;
 }
+
+function path(query) {
+  const [name, ...rest] = query.split('&');
+  const file = { login: 'auth.php?action=login', logout: 'auth.php?action=logout', me: 'auth.php?', public: 'results.php?' }[name] || `${name}.php?`;
+  return file + (rest.length ? '&' + rest.join('&') : '');
+}
+
 export async function api(query, method = 'GET', body) {
-  if (noAddress) throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
+  const base = await apiBase();
+  // Vercel answers 403 for any /api/ path, so a missing address must fail clearly.
+  if (base === '/api/' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
+  }
   let res;
   try {
-    res = await attempt(url(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    res = await attempt(base + path(query), { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   } catch {
-    throw new Error('Cannot reach the API. The server or its tunnel is offline.');
+    throw new Error('Cannot reach the API. Check that the laptop tunnel (scripts/api-tunnel.sh) and Laragon are running.');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
