@@ -65,8 +65,10 @@ start_cloudflared() {
     [ -n "$dom" ] && break
   done
   [ -n "$dom" ] || return 1
-  for i in $(seq 1 10); do
+  # A fresh quick tunnel can answer 530 for a while. Wait up to 90s for 200.
+  for i in $(seq 1 45); do
     sleep 2
+    kill -0 $PID 2>/dev/null || return 1
     health "$dom" && { DOMAIN="$dom"; return 0; }
   done
   return 1
@@ -102,7 +104,16 @@ while true; do
 
   PID=""
   DOMAIN=""
-  if ensure_cloudflared && start_cloudflared; then
+  cf_ok=0
+  if ensure_cloudflared; then
+    for attempt in 1 2 3; do
+      if start_cloudflared; then cf_ok=1; break; fi
+      kill $PID 2>/dev/null
+      echo "$(date +%T) cloudflared attempt $attempt did not answer 200. Retrying."
+      sleep 5
+    done
+  fi
+  if [ "$cf_ok" = "1" ]; then
     echo "$(date +%T) cloudflared tunnel is up: $DOMAIN"
   else
     kill $PID 2>/dev/null
