@@ -2,24 +2,94 @@
 # Keeps the API tunnel alive and keeps api-address.txt in step with it.
 # Run this in one terminal and leave it open:
 #   bash scripts/api-tunnel.sh
-# It restarts the tunnel when it drops, writes the new address to api-address.txt,
-# and pushes that file. The site reads that file on every page load, so no rebuild.
+#
+# It uses Cloudflare Tunnel (cloudflared) first, and localhost.run as fallback.
+# When it gets a new address, it checks that the address answers 200, then
+# writes api-address.txt and pushes it. The site reads that file on every
+# page load, so there is no rebuild or redeploy.
 set -u
 cd "$(dirname "$0")/.."
-LOG=/tmp/lhr_live.log
+ROOT="$(pwd)"
+STATE="${LOCALAPPDATA:-$HOME/AppData/Local}/raffletanaw"
+CF_BIN="$STATE/cloudflared.exe"
+BASE_PATH="/chrieljhon/api/"
+mkdir -p "$STATE"
 
 check_local() {
-  [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://localhost/chrieljhon/api/health.php)" = "200" ]
+  [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://localhost${BASE_PATH}health.php")" = "200" ]
+}
+
+health() {
+  [ "$(curl -s -m 15 -o /dev/null -w '%{http_code}' "$1${BASE_PATH}health.php")" = "200" ]
 }
 
 publish() {
   local domain="$1"
-  if [ "$(cat api-address.txt 2>/dev/null)" = "$domain/chrieljhon/api/" ]; then return 0; fi
-  printf '%s/chrieljhon/api/\n' "$domain" > api-address.txt
+  if [ "$(cat api-address.txt 2>/dev/null)" = "$domain${BASE_PATH}" ]; then return 0; fi
+  if ! health "$domain"; then
+    echo "$(date +%T) new address does not answer 200 yet: $domain"
+    return 1
+  fi
+  printf '%s%s\n' "$domain" "$BASE_PATH" > api-address.txt
   git add api-address.txt
   git commit -q -m "Point the site at the new API address" || true
-  git push -q origin main || echo "Push failed. Run: git push origin main"
-  echo "$(date +%T) new address: $domain/chrieljhon/api/"
+  for i in 1 2 3; do
+    git push -q origin main && break
+    sleep 3
+  done
+  echo "$(date +%T) new address: $domain${BASE_PATH}"
+}
+
+ensure_cloudflared() {
+  [ -x "$CF_BIN" ] && return 0
+  if [ -f /tmp/cf/cloudflared.exe ]; then
+    cp /tmp/cf/cloudflared.exe "$CF_BIN" && chmod +x "$CF_BIN" && return 0
+  fi
+  echo "$(date +%T) downloading cloudflared..."
+  curl -sL -m 120 -o "$CF_BIN" \
+    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe || true
+  chmod +x "$CF_BIN" 2>/dev/null
+  [ -s "$CF_BIN" ]
+}
+
+start_cloudflared() {
+  local log="$STATE/cf.log" dom=""
+  rm -f "$log"
+  "$CF_BIN" tunnel --url http://localhost:80 --no-autoupdate > "$log" 2>&1 &
+  PID=$!
+  for i in $(seq 1 25); do
+    sleep 2
+    kill -0 $PID 2>/dev/null || break
+    dom=$(grep -oE "https://[a-z0-9-]+\.trycloudflare\.com" "$log" | head -1)
+    [ -n "$dom" ] && break
+  done
+  [ -n "$dom" ] || return 1
+  for i in $(seq 1 10); do
+    sleep 2
+    health "$dom" && { DOMAIN="$dom"; return 0; }
+  done
+  return 1
+}
+
+start_localhostrun() {
+  local log="$STATE/lhr.log" dom=""
+  rm -f "$log"
+  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+    -R 80:localhost:80 nokey@localhost.run > "$log" 2>&1 &
+  PID=$!
+  for i in $(seq 1 30); do
+    sleep 2
+    kill -0 $PID 2>/dev/null || break
+    dom=$(sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$log" | grep -oE "https://[a-z0-9]+\.app\.lhr\.life" | tail -1)
+    [ -n "$dom" ] && break
+  done
+  [ -n "$dom" ] || return 1
+  for i in $(seq 1 10); do
+    sleep 2
+    health "$dom" && { DOMAIN="$dom"; return 0; }
+  done
+  return 1
 }
 
 while true; do
@@ -29,41 +99,37 @@ while true; do
     continue
   fi
 
-  rm -f "$LOG"
-  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
-    -R 80:localhost:80 nokey@localhost.run > "$LOG" 2>&1 &
-
+  PID=""
   DOMAIN=""
-  for i in $(seq 1 30); do
-    sleep 2
-    if ! kill -0 $! 2>/dev/null; then break; fi
-    DOMAIN=$(sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$LOG" | grep -oE "https://[a-z0-9]+\.app\.lhr\.life" | tail -1)
-    [ -n "$DOMAIN" ] && break
-  done
-
-  if [ -z "$DOMAIN" ]; then
-    echo "$(date +%T) no address from the tunnel. Retry in 10s."
-    kill $! 2>/dev/null
-    sleep 10
-    continue
+  if ensure_cloudflared && start_cloudflared; then
+    echo "$(date +%T) cloudflared tunnel is up: $DOMAIN"
+  else
+    kill $PID 2>/dev/null
+    echo "$(date +%T) cloudflared failed. Trying localhost.run."
+    if start_localhostrun; then
+      echo "$(date +%T) localhost.run tunnel is up: $DOMAIN"
+    else
+      kill $PID 2>/dev/null
+      echo "$(date +%T) no tunnel address. Retry in 10s."
+      sleep 10
+      continue
+    fi
   fi
 
-  publish "$DOMAIN"
+  publish "$DOMAIN" || true
 
   # Stay here while the address answers. Restart the tunnel when it stops.
   fails=0
-  while kill -0 $! 2>/dev/null; do
-    sleep 45
-    code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$DOMAIN/chrieljhon/api/health.php")
-    if [ "$code" = "200" ]; then fails=0; else
+  while kill -0 $PID 2>/dev/null; do
+    sleep 25
+    if health "$DOMAIN"; then fails=0; else
       fails=$((fails + 1))
-      echo "$(date +%T) health $code ($fails/2)"
+      echo "$(date +%T) health fail ($fails/2) on $DOMAIN"
       [ "$fails" -ge 2 ] && break
     fi
   done
 
   echo "$(date +%T) tunnel stopped. Restarting."
-  kill $! 2>/dev/null
-  sleep 5
+  kill $PID 2>/dev/null
+  sleep 3
 done
