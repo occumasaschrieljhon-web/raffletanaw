@@ -12,11 +12,11 @@ const ADDRESS_FILE =
 
 const clean = value => (value || '').trim().replace(/\/*$/, '/');
 
-// Read api-address.txt (one address per line). Give up after 2 seconds so a bad
-// network cannot block the app.
-async function fromRepo() {
+// Read api-address.txt (one address per line). Give up after a short time so a
+// bad network cannot block the app.
+async function fromRepo(timeoutMs = 2000) {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 2000);
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
     const res = await fetch(ADDRESS_FILE + '?t=' + Date.now(), { signal: stop.signal, cache: 'no-store' });
     if (!res.ok) return [];
@@ -36,7 +36,7 @@ async function fromRepo() {
 let cachedBases = null;
 let cachedAt = 0;
 
-async function loadBases(fresh) {
+async function loadBases(fresh, timeoutMs) {
   if (!fresh && cachedBases && Date.now() - cachedAt < 30000) return cachedBases;
   const list = [];
   const add = value => {
@@ -45,7 +45,7 @@ async function loadBases(fresh) {
   };
   const fromLink = new URLSearchParams(location.search).get('api');
   if (fromLink) add(fromLink);
-  const repo = await fromRepo();
+  const repo = await fromRepo(timeoutMs);
   repo.forEach(add);
   if (repo[0]) localStorage.setItem('apiUrl', repo[0]);
   if (import.meta.env.VITE_API_URL) add(import.meta.env.VITE_API_URL);
@@ -83,13 +83,9 @@ function path(query) {
 function replyError(res, data) {
   const detail = typeof data.error === 'string' ? data.error : data.error?.message;
   if (res.status === 403) {
-    const e = new Error('The API said 403. The Vercel site cannot run PHP, so VITE_API_URL must point to a live PHP server or tunnel.');
-    e.final = true;
-    return e;
+    return new Error('The API said 403. The Vercel site cannot run PHP, so VITE_API_URL must point to a live PHP server or tunnel.');
   }
-  const e = new Error(detail || `API returned ${res.status}. Check that VITE_API_URL points to your PHP API.`);
-  e.final = true;
-  return e;
+  return new Error(detail || `API returned ${res.status}. Check that VITE_API_URL points to your PHP API.`);
 }
 
 export async function api(query, method = 'GET', body) {
@@ -98,26 +94,30 @@ export async function api(query, method = 'GET', body) {
   if (bases.length === 1 && bases[0] === '/api/' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
     throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
   }
-  let lastError;
-  // First pass uses the addresses we have. If none answers (the tunnel may have
-  // moved), read api-address.txt again and try the new address.
+  // A request can fail because the tunnel moved to a new address. In that case
+  // read api-address.txt again and try the new address before we show an error.
+  const tried = new Set();
   for (let round = 0; round < 2; round++) {
     for (const base of bases) {
+      if (tried.has(base)) continue;
+      tried.add(base);
       let res;
       try {
         res = await attempt(base + path(query), init);
-      } catch (e) {
-        lastError = e;
+      } catch {
         continue;
       }
       const data = await res.json().catch(() => ({}));
       if (res.ok) return data;
+      // 4xx is a real answer from the API (wrong password, not signed in).
       if (res.status < 500) throw replyError(res, data);
-      lastError = new Error(`API returned ${res.status}.`);
     }
-    if (round === 0) bases = await loadBases(true);
+    if (round === 0) {
+      // Give the watchdog a moment, then read the address file again.
+      await wait(1500);
+      bases = await loadBases(true, 4000);
+    }
   }
-  void lastError;
   throw new Error('Cannot reach the API. Check that the laptop tunnel (scripts/api-tunnel.sh) and Laragon are running.');
 }
 export const send = (query, method, body, then) => api(query, method, body).then(then).catch(e => alert(e.message));
