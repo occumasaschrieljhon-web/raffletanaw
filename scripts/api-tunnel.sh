@@ -55,7 +55,8 @@ ensure_cloudflared() {
 start_cloudflared() {
   local log="$STATE/cf.log" dom=""
   rm -f "$log"
-  "$CF_BIN" tunnel --url http://localhost:80 --no-autoupdate > "$log" 2>&1 &
+  # QUIC drops on some networks and gives 530. HTTP/2 is steady.
+  "$CF_BIN" tunnel --url http://localhost:80 --no-autoupdate --protocol http2 > "$log" 2>&1 &
   PID=$!
   for i in $(seq 1 25); do
     sleep 2
@@ -121,7 +122,7 @@ while true; do
   # Stay here while the address answers. Restart the tunnel when it stops.
   fails=0
   while kill -0 $PID 2>/dev/null; do
-    sleep 25
+    sleep 15
     if health "$DOMAIN"; then fails=0; else
       fails=$((fails + 1))
       echo "$(date +%T) health fail ($fails/2) on $DOMAIN"
