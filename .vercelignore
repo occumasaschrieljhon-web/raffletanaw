@@ -1,0 +1,7 @@
+# The site only needs frontend/ and vercel.json. Keep the local launcher
+# scripts and the PHP folder out of the upload, so a file that the local
+# watchdog rewrites cannot break the deploy.
+scripts/
+api/
+node_modules/
+.git/
