@@ -11,6 +11,6 @@ Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force -Err
 Start-Sleep -Seconds 3
 Write-Output 'stopped old watchdogs and cloudflared'
 
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\laragon\www\chrieljhon\scripts\stack-ensure.ps1'
+& wscript.exe //nologo 'C:\laragon\www\chrieljhon\scripts\stack-ensure-hidden.vbs'
 Start-Sleep -Seconds 5
 Get-Content (Join-Path $state 'stack.log') -ErrorAction SilentlyContinue | Select-Object -Last 3

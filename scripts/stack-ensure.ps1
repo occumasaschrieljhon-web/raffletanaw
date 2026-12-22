@@ -21,10 +21,17 @@ function Start-Detached($cmdLine) {
   return $r.ReturnValue
 }
 
-# cd /d gives the program its own folder as the working directory.
-function Start-FromDir($exe, $args, $dir) {
-  $cmd = "cmd.exe /c `"cd /d `"$dir`" && `"$exe`" $args`""
-  return Start-Detached $cmd
+# Start-Process -WindowStyle Hidden gives the program its own folder and no
+# window. A window here is what used to flash on the screen every minute.
+function Start-FromDir($exe, $exeArgs, $dir) {
+  try {
+    Start-Process -FilePath $exe -ArgumentList $exeArgs -WorkingDirectory $dir `
+      -WindowStyle Hidden -ErrorAction Stop | Out-Null
+    return 0
+  } catch {
+    Write-Log "start failed for $exe : $($_.Exception.Message)"
+    return 1
+  }
 }
 
 if (-not (Get-Process mysqld -ErrorAction SilentlyContinue)) {
@@ -41,7 +48,8 @@ if (-not (Get-Process httpd -ErrorAction SilentlyContinue)) {
 $watchdog = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -match 'api-tunnel\.sh' }
 if (-not $watchdog) {
-  $cmd = "cmd.exe /c `"C:\laragon\www\chrieljhon\scripts\watchdog-detach.cmd`""
-  $rc = Start-Detached $cmd
+  # wscript runs the watchdog-start.cmd launcher hidden, so no window shows.
+  $vbs = 'C:\laragon\www\chrieljhon\scripts\watchdog-hidden.vbs'
+  $rc = Start-Detached "wscript.exe //nologo `"$vbs`""
   Write-Log "started watchdog (rc=$rc)"
 }

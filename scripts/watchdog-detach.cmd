@@ -1,3 +1,3 @@
 @echo off
-rem Starts watchdog-start.cmd in its own hidden window so it keeps running.
-start "" /min cmd /c "%~dp0watchdog-start.cmd"
+rem Starts watchdog-start.cmd in a hidden window so it keeps running.
+start "" /b wscript.exe //nologo "%~dp0watchdog-hidden.vbs"
