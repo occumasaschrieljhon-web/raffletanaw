@@ -31,9 +31,9 @@ export default function Tickets({ user }) {
       <button>Buy ticket</button></form>}
     {buyer && <p><small>Choose a free number. It is yours before the draw, and only ticket holders can win.</small></p>}
     {buyer && rid && <p><small>{taken.length ? `Numbers already taken: ${taken.map(n => '#' + n).join(', ')}` : 'No number is taken yet. Pick any number.'}</small></p>}
-    {user.role === 'seller' && <form className="row" onSubmit={add}>
+    {!buyer && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
-      <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Record sale</button></form>}
+      <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Add ticket</button></form>}
     <div className="row"><input placeholder="Search number or buyer" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} /></div>
     <div className="card scroll"><table><thead><tr><th>No.</th><th>Raffle</th><th>Buyer</th><th></th></tr></thead>
       <tbody>{data?.rows.map(t => <tr key={t.id}><td>#{t.number}</td><td>{t.raffle}</td><td>{t.buyer}</td><td>{!buyer && <>
