@@ -57,9 +57,13 @@ if ($m !== 'POST') {
 }
 $raffle = $old ? $old['raffle_id'] : (int)val('raffle_id');
 assigned($raffle, $u);
-openRaffle($raffle);
-if ($m === 'DELETE') q('DELETE FROM tickets WHERE id=?', [$id]);
-else {
+if ($m === 'DELETE') {
+  // A ticket can be removed at any time, even after the raffle closed.
+  // Its draw rows go too, so the prize is free again and the number can be drawn again.
+  q('DELETE FROM draws WHERE ticket_id=?', [$id]);
+  q('DELETE FROM tickets WHERE id=?', [$id]);
+} else {
+  openRaffle($raffle);
   $number = (int)val('number');
   $buyer = (int)val('buyer_id');
   if ($number < 1) fail('Ticket number must be 1 or higher');
