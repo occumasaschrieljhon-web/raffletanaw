@@ -1,1 +1,1 @@
-https://pounds-capabilities-circuits-folding.trycloudflare.com/chrieljhon/api/
+https://chrieljhon.vercel.app/api/
