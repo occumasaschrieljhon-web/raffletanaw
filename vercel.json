@@ -3,6 +3,7 @@
   "buildCommand": "npm run build --prefix frontend",
   "outputDirectory": "frontend/dist",
   "rewrites": [
+    { "source": "/api/:path*", "destination": "http://project-sigma-eight-58.atwebpages.com/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
