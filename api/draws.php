@@ -9,11 +9,9 @@ if ($m === 'POST') { // draw one prize; the server picks the winner
   lockRaffle($prize['raffle_id']);
   if (q('SELECT 1 FROM draws WHERE prize_id=?', [$prize['id']])->fetch()) fail('Prize already drawn');
   // A ticket that already won (even a removed one) never wins again, so every draw gives a new number.
-  // The live draw starts only after the raffle has 5 tickets.
-  $sold = (int)q('SELECT COUNT(*) FROM tickets WHERE raffle_id=?', [$prize['raffle_id']])->fetchColumn();
-  if ($sold < 5) fail("The live draw starts after 5 tickets. This raffle has {$sold}.");
+  // The draw waits for one free ticket, not for a fixed number of tickets.
   $pool = q('SELECT id FROM tickets WHERE raffle_id=? AND id NOT IN (SELECT ticket_id FROM draws)', [$prize['raffle_id']])->fetchAll(PDO::FETCH_COLUMN);
-  if (!$pool) fail('No tickets left to draw. Add tickets first.');
+  if (!$pool) fail('No free ticket to draw yet. Add a ticket first.');
   q('INSERT INTO draws (raffle_id,prize_id,ticket_id) VALUES (?,?,?)', [$prize['raffle_id'], $prize['id'], $pool[random_int(0, count($pool) - 1)]]);
   $draw = q('SELECT d.id, d.prize_id, p.name prize, t.number, u.name winner FROM draws d
     JOIN tickets t ON t.id=d.ticket_id JOIN users u ON u.id=t.buyer_id

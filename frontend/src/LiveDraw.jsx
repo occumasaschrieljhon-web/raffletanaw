@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useData, Picker } from './ui.jsx';
 import { api, send } from './api.js';
 
-// The live draw starts after this many tickets are sold.
-const MIN_TICKETS = 5;
+// The live draw needs one free ticket. It does not wait for a fixed count.
+const MIN_TICKETS = 1;
 const when = value => {
   const d = new Date(String(value || '').replace(' ', 'T'));
   return isNaN(d) ? String(value || '') : d.toLocaleString();
@@ -94,10 +94,10 @@ export default function Results({ admin }) {
           </>
         : phase === 'paused'
           ? <p className="winner">Stopping the drum…</p>
-          : <p className="winner">{!data ? 'Choose a raffle' : canDraw ? 'Ready to draw' : `${sold} of ${MIN_TICKETS} tickets sold. The draw starts after ${MIN_TICKETS}.`}</p>}
+          : <p className="winner">{!data ? 'Choose a raffle' : canDraw ? 'Ready to draw' : 'No ticket yet. Add a ticket, then draw.'}</p>}
     </div>
     {admin && <div className="row">
-      {!data ? null : !canDraw ? <p>Tickets sold: {sold} of {MIN_TICKETS}. The draw is locked until {MIN_TICKETS} tickets are sold.</p>
+      {!data ? null : !canDraw ? <p>Tickets sold: {sold}. The draw needs at least one ticket.</p>
         : left.length ? left.map(p => <button key={p.id} onClick={() => draw(p)} disabled={phase !== 'idle' && phase !== 'done'}>Draw {p.name}</button>)
         : <p>All prizes are drawn.</p>}
     </div>}
