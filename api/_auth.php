@@ -54,9 +54,14 @@ function role(...$roles) {
 function lockRaffle($raffle) {
   if (!q('SELECT id FROM raffles WHERE id=? FOR UPDATE', [$raffle])->fetch()) fail('Raffle not found', 404);
 }
+// Tickets stay on sale while the raffle still has a prize to draw. The raffle
+// closes only when every prize already has a winner.
 function openRaffle($raffle) {
   lockRaffle($raffle);
-  if (q('SELECT 1 FROM draws WHERE raffle_id=?', [$raffle])->fetch()) fail('Draw already started; tickets are locked');
+  $prizes = (int)q('SELECT COUNT(*) FROM prizes WHERE raffle_id=?', [$raffle])->fetchColumn();
+  if (!$prizes) return;
+  $left = (int)q('SELECT COUNT(*) FROM prizes WHERE raffle_id=? AND id NOT IN (SELECT prize_id FROM draws WHERE prize_id IS NOT NULL)', [$raffle])->fetchColumn();
+  if (!$left) fail('All prizes are already drawn. This raffle is closed.', 422);
 }
 function assigned($raffle, $u) {
   if ($u['role'] === 'seller' && !q('SELECT 1 FROM raffle_sellers WHERE raffle_id=? AND seller_id=?', [$raffle, $u['id']])->fetch())

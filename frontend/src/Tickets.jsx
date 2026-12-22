@@ -22,6 +22,7 @@ export default function Tickets({ user }) {
       <Select name="raffle_id" list={raffles} label="title" />
       <input name="number" type="number" min="1" placeholder="Your ticket no." required />
       <button>Buy ticket</button></form>}
+    {buyer && <p><small>Choose a free number. It is yours before the draw, and only ticket holders can win.</small></p>}
     {user.role === 'seller' && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
       <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Record sale</button></form>}
