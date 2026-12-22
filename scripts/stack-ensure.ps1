@@ -2,10 +2,11 @@
 # Run by the Windows task "RaffleTanawStack" every minute.
 # It starts a part only when that part is not already running.
 # Processes are made with Win32_Process.Create so they do not die when the task ends.
+# Each program starts from its own bin folder: mysqld cannot load its plugin
+# DLLs when it starts from C:\Windows\System32.
 
 $mysql = 'C:\laragon\bin\mysql\mysql-8.4.3-winx64'
 $apache = 'C:\laragon\bin\apache\httpd-2.4.68-260617-Win64-VS18'
-$bash = 'C:\Program Files\Git\bin\bash.exe'
 $state = Join-Path $env:LOCALAPPDATA 'raffletanaw'
 $log = Join-Path $state 'stack.log'
 
@@ -20,15 +21,20 @@ function Start-Detached($cmdLine) {
   return $r.ReturnValue
 }
 
+# cd /d gives the program its own folder as the working directory.
+function Start-FromDir($exe, $args, $dir) {
+  $cmd = "cmd.exe /c `"cd /d `"$dir`" && `"$exe`" $args`""
+  return Start-Detached $cmd
+}
+
 if (-not (Get-Process mysqld -ErrorAction SilentlyContinue)) {
-  $cmd = "$mysql\bin\mysqld.exe --defaults-file=`"$mysql\my.ini`" --basedir=`"$($mysql -replace '\\','/')`""
-  $rc = Start-Detached $cmd
+  $rc = Start-FromDir "$mysql\bin\mysqld.exe" "--defaults-file=`"$mysql\my.ini`"" "$mysql\bin"
   Write-Log "started mysqld (rc=$rc)"
 }
 
 if (-not (Get-Process httpd -ErrorAction SilentlyContinue)) {
-  $cmd = "$apache\bin\httpd.exe -f `"$($apache -replace '\\','/')/conf/httpd.conf`""
-  $rc = Start-Detached $cmd
+  $conf = "$apache/conf/httpd.conf"
+  $rc = Start-FromDir "$apache\bin\httpd.exe" "-f `"$conf`"" "$apache\bin"
   Write-Log "started httpd (rc=$rc)"
 }
 

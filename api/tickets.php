@@ -25,8 +25,12 @@ if ($u['role'] === 'buyer') {
   openRaffle($raffle); // locks the raffle and stops sales once a draw started
   $number = (int)val('number');
   if ($number < 1) { db()->rollBack(); fail('Ticket number must be 1 or higher'); }
-  if (q('SELECT 1 FROM tickets WHERE raffle_id=? AND number=?', [$raffle, $number])->fetch()) {
+  $taken = q('SELECT buyer_id FROM tickets WHERE raffle_id=? AND number=?', [$raffle, $number])->fetch();
+  if ($taken) {
     db()->rollBack();
+    // Same buyer, same number: the first try reached the server and the answer
+    // got lost in the tunnel. Say it worked, so the buyer does not buy twice.
+    if ((int)$taken['buyer_id'] === (int)$u['id']) out(['ok' => true, 'numbers' => [$number], 'again' => true]);
     fail('That number is already taken. Choose another number.', 409);
   }
   // The ticket keeps a seller for the records: the first seller of the raffle, or the buyer.

@@ -5,12 +5,13 @@
 //   1. ?api=https://... at the end of the page link
 //   2. api-address.txt in the GitHub repo (kept fresh by scripts/api-tunnel.sh)
 //   3. VITE_API_URL from the Vercel project settings
-//   4. the last address that worked in this browser
+//   4. addresses that worked in this browser before (newest first)
 //   5. the local dev proxy at /api/
 const ADDRESS_FILE =
   'https://raw.githubusercontent.com/occumasaschrieljhon-web/raffletanaw/main/api-address.txt';
 
 const clean = value => (value || '').trim().replace(/\/*$/, '/');
+const isLoopback = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
 // Read api-address.txt (one address per line). Give up after a short time so a
 // bad network cannot block the app.
@@ -33,6 +34,23 @@ async function fromRepo(timeoutMs = 2000) {
   }
 }
 
+// The addresses that answered before. A tunnel that is still alive keeps
+// working even when api-address.txt has not moved on yet.
+function remembered() {
+  try {
+    const list = JSON.parse(localStorage.getItem('apiList') || '[]');
+    return Array.isArray(list) ? list.map(clean).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function remember(base) {
+  const list = [clean(base), ...remembered().filter(item => item !== clean(base))].slice(0, 4);
+  localStorage.setItem('apiList', JSON.stringify(list));
+  localStorage.setItem('apiUrl', list[0]);
+}
+
 let cachedBases = null;
 let cachedAt = 0;
 
@@ -47,11 +65,11 @@ async function loadBases(fresh, timeoutMs) {
   if (fromLink) add(fromLink);
   const repo = await fromRepo(timeoutMs);
   repo.forEach(add);
-  if (repo[0]) localStorage.setItem('apiUrl', repo[0]);
   if (import.meta.env.VITE_API_URL) add(import.meta.env.VITE_API_URL);
+  remembered().forEach(add);
   const saved = localStorage.getItem('apiUrl');
   if (saved) add(saved);
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) add('/api/');
+  if (isLoopback()) add('/api/');
   if (!list.length) list.push('/api/');
   cachedBases = list;
   cachedAt = Date.now();
@@ -59,16 +77,28 @@ async function loadBases(fresh, timeoutMs) {
 }
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// One request with a time limit. A dead tunnel can hang, so do not wait forever.
+async function once(target, init, timeoutMs) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
+  try {
+    return await fetch(target, { ...init, signal: stop.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // A free tunnel sometimes drops one request. Try again before we give up.
 async function attempt(target, init) {
   let last;
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await fetch(target, init);
+      const res = await once(target, init, 9000);
       if (res.status < 500) return res;
       last = res;
     } catch (e) { last = e; }
-    if (i < 2) await wait(700);
+    if (i < 2) await wait(600);
   }
   if (last instanceof Error) throw last;
   return last;
@@ -91,13 +121,13 @@ function replyError(res, data) {
 export async function api(query, method = 'GET', body) {
   const init = { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) };
   let bases = await loadBases(false);
-  if (bases.length === 1 && bases[0] === '/api/' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  if (bases.length === 1 && bases[0] === '/api/' && !isLoopback()) {
     throw new Error('The API address is not set. Open this page with ?api=https://<server>/api/ at the end of the link, or set VITE_API_URL in Vercel.');
   }
   // A request can fail because the tunnel moved to a new address. In that case
   // read api-address.txt again and try the new address before we show an error.
   const tried = new Set();
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < 3; round++) {
     for (const base of bases) {
       if (tried.has(base)) continue;
       tried.add(base);
@@ -108,16 +138,20 @@ export async function api(query, method = 'GET', body) {
         continue;
       }
       const data = await res.json().catch(() => ({}));
-      if (res.ok) return data;
+      if (res.ok) {
+        if (base !== '/api/') remember(base);
+        return data;
+      }
       // 4xx is a real answer from the API (wrong password, not signed in).
       if (res.status < 500) throw replyError(res, data);
     }
-    if (round === 0) {
-      // Give the watchdog a moment, then read the address file again.
-      await wait(1500);
+    if (round < 2) {
+      // Give the watchdog a moment to publish the new address, then read the
+      // address file again. This covers a tunnel that just restarted.
+      await wait(2000);
       bases = await loadBases(true, 4000);
     }
   }
-  throw new Error('Cannot reach the API. Check that the laptop tunnel (scripts/api-tunnel.sh) and Laragon are running.');
+  throw new Error('Cannot reach the API. Check that Laragon (Apache and MySQL) and the laptop tunnel (scripts/api-tunnel.sh) are running.');
 }
 export const send = (query, method, body, then) => api(query, method, body).then(then).catch(e => alert(e.message));
