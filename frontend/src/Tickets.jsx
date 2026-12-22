@@ -20,7 +20,9 @@ export default function Tickets({ user }) {
     send('tickets', 'POST', fields(e), r => {
       f.reset();
       load();
-      alert('You bought ticket #' + r.numbers.join(', ') + '. Good luck!');
+      // A buyer gets the numbers back. The seller and the admin get only "ok".
+      if (r.numbers) alert('You bought ticket #' + r.numbers.join(', ') + '. Good luck!');
+      else alert('Ticket added.');
     });
   };
   const edit = t => { const number = prompt('Ticket number', t.number); if (number) send(`tickets&id=${t.id}`, 'PUT', { number, buyer_id: t.buyer_id }, load); };
