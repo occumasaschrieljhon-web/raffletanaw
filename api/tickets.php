@@ -18,19 +18,22 @@ if ($m === 'GET') {
 }
 
 if ($u['role'] === 'buyer') {
-  // A buyer can only buy. The API gives the next free number, so nobody picks a taken one.
+  // A buyer can only buy. The buyer types the number, so the ticket is theirs before the draw.
   if ($m !== 'POST') fail('Not allowed', 403);
   db()->beginTransaction();
   $raffle = (int)val('raffle_id');
   openRaffle($raffle); // locks the raffle and stops sales once a draw started
-  $qty = max(1, min(10, (int)($in['qty'] ?? 1)));
+  $number = (int)val('number');
+  if ($number < 1) { db()->rollBack(); fail('Ticket number must be 1 or higher'); }
+  if (q('SELECT 1 FROM tickets WHERE raffle_id=? AND number=?', [$raffle, $number])->fetch()) {
+    db()->rollBack();
+    fail('That number is already taken. Choose another number.', 409);
+  }
   // The ticket keeps a seller for the records: the first seller of the raffle, or the buyer.
   $seller = q('SELECT seller_id FROM raffle_sellers WHERE raffle_id=? LIMIT 1', [$raffle])->fetchColumn() ?: $u['id'];
-  $next = (int)q('SELECT COALESCE(MAX(number),0)+1 FROM tickets WHERE raffle_id=?', [$raffle])->fetchColumn();
-  $ins = db()->prepare('INSERT INTO tickets (raffle_id,number,buyer_id,seller_id) VALUES (?,?,?,?)');
-  for ($i = 0; $i < $qty; $i++) $ins->execute([$raffle, $next + $i, $u['id'], $seller]);
+  q('INSERT INTO tickets (raffle_id,number,buyer_id,seller_id) VALUES (?,?,?,?)', [$raffle, $number, $u['id'], $seller]);
   db()->commit();
-  out(['ok' => true, 'numbers' => range($next, $next + $qty - 1)]);
+  out(['ok' => true, 'numbers' => [$number]]);
 }
 
 role('seller', 'admin');

@@ -8,21 +8,19 @@ export default function Tickets({ user }) {
   const [data, load] = useData(`tickets&q=${encodeURIComponent(q)}&page=${page}`);
   const [raffles] = useData('raffles');
   const [buyers] = useData(buyer ? null : 'users');
-  const [qty, setQty] = useState(1);
   const add = e => {
     const f = e.target;
     send('tickets', 'POST', fields(e), r => {
       f.reset();
-      setQty(1);
       load();
-      alert('Your ticket number' + (r.numbers.length > 1 ? 's' : '') + ': ' + r.numbers.map(n => '#' + n).join(', '));
+      alert('You bought ticket #' + r.numbers.join(', ') + '. Good luck!');
     });
   };
   const edit = t => { const number = prompt('Ticket number', t.number); if (number) send(`tickets&id=${t.id}`, 'PUT', { number, buyer_id: t.buyer_id }, load); };
   return <>
     {buyer && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" />
-      <input name="qty" type="number" min="1" max="10" value={qty} onChange={e => setQty(e.target.value)} />
+      <input name="number" type="number" min="1" placeholder="Your ticket no." required />
       <button>Buy ticket</button></form>}
     {user.role === 'seller' && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
