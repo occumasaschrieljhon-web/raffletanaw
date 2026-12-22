@@ -15,6 +15,20 @@ CF_BIN="$STATE/cloudflared.exe"
 BASE_PATH="/chrieljhon/api/"
 mkdir -p "$STATE"
 
+# One watchdog only. A second copy would restart tunnels and fight over api-address.txt.
+LOCK="$STATE/watchdog.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  OLD=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
+    echo "$(date +%T) watchdog already running (pid $OLD). Exit."
+    exit 0
+  fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+
 check_local() {
   [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://localhost${BASE_PATH}health.php")" = "200" ]
 }

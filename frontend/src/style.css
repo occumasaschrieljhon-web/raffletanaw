@@ -25,3 +25,6 @@ button.pick{background:var(--panel);text-align:left;border:2px solid transparent
 .stage .winner{margin:0;font-size:1.35rem;font-weight:600}.stage small{color:#aaa}
 @keyframes shake{from{transform:translateY(-4px) scale(.99)}to{transform:translateY(4px) scale(1.01)}}
 @keyframes pop{0%{transform:scale(.35);opacity:.15}60%{transform:scale(1.2)}100%{transform:scale(1)}}
+.stage .winner.small{font-size:.85rem;color:#ffb4b6;margin-top:2px}
+.row.center{justify-content:center}
+.stage .row{margin:10px 0 0}
