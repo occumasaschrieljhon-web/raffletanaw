@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useData, fields, Select } from './ui.jsx';
-import { send } from './api.js';
+import { api, send } from './api.js';
 
 export default function Tickets({ user }) {
   const buyer = user.role === 'buyer';
@@ -8,6 +8,13 @@ export default function Tickets({ user }) {
   const [data, load] = useData(`tickets&q=${encodeURIComponent(q)}&page=${page}`);
   const [raffles] = useData('raffles');
   const [buyers] = useData(buyer ? null : 'users');
+  // The numbers already sold for the picked raffle, so the buyer picks a free one.
+  const [rid, setRid] = useState('');
+  const [taken, setTaken] = useState([]);
+  useEffect(() => {
+    if (!buyer || !rid) { setTaken([]); return; }
+    api(`tickets&sold=1&raffle_id=${rid}`).then(r => setTaken(r.taken || [])).catch(() => setTaken([]));
+  }, [rid, buyer, data]);
   const add = e => {
     const f = e.target;
     send('tickets', 'POST', fields(e), r => {
@@ -19,10 +26,11 @@ export default function Tickets({ user }) {
   const edit = t => { const number = prompt('Ticket number', t.number); if (number) send(`tickets&id=${t.id}`, 'PUT', { number, buyer_id: t.buyer_id }, load); };
   return <>
     {buyer && <form className="row" onSubmit={add}>
-      <Select name="raffle_id" list={raffles} label="title" />
+      <Select name="raffle_id" list={raffles} label="title" value={rid} onChange={e => setRid(e.target.value)} />
       <input name="number" type="number" min="1" placeholder="Your ticket no." required />
       <button>Buy ticket</button></form>}
     {buyer && <p><small>Choose a free number. It is yours before the draw, and only ticket holders can win.</small></p>}
+    {buyer && rid && <p><small>{taken.length ? `Numbers already taken: ${taken.map(n => '#' + n).join(', ')}` : 'No number is taken yet. Pick any number.'}</small></p>}
     {user.role === 'seller' && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
       <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Record sale</button></form>}

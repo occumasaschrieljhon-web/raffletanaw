@@ -2,6 +2,12 @@
 require __DIR__ . '/_auth.php';
 
 $u = role();
+// A buyer cannot see other buyers' tickets, so this small list tells the form
+// which numbers are already sold. Then the buyer can pick a free one.
+if ($m === 'GET' && !empty($_GET['sold']) && $rid) {
+  $rows = q('SELECT number FROM tickets WHERE raffle_id=? ORDER BY number', [$rid])->fetchAll();
+  out(['taken' => array_map('intval', array_column($rows, 'number'))]);
+}
 if ($m === 'GET') {
   $where = 'WHERE (t.number LIKE ? OR b.name LIKE ?)';
   $find = '%' . ($_GET['q'] ?? '') . '%';
@@ -31,7 +37,10 @@ if ($u['role'] === 'buyer') {
     // Same buyer, same number: the first try reached the server and the answer
     // got lost in the tunnel. Say it worked, so the buyer does not buy twice.
     if ((int)$taken['buyer_id'] === (int)$u['id']) out(['ok' => true, 'numbers' => [$number], 'again' => true]);
-    fail('That number is already taken. Choose another number.', 409);
+    $sold = array_map('intval', array_column(
+      q('SELECT number FROM tickets WHERE raffle_id=? ORDER BY number', [$raffle])->fetchAll(), 'number'
+    ));
+    out(['error' => "Ticket #$number is already taken. Choose another number.", 'taken' => $sold], 409);
   }
   // The ticket keeps a seller for the records: the first seller of the raffle, or the buyer.
   $seller = q('SELECT seller_id FROM raffle_sellers WHERE raffle_id=? LIMIT 1', [$raffle])->fetchColumn() ?: $u['id'];
