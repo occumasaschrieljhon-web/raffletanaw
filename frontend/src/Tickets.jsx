@@ -3,19 +3,33 @@ import { useData, fields, Select } from './ui.jsx';
 import { send } from './api.js';
 
 export default function Tickets({ user }) {
+  const buyer = user.role === 'buyer';
   const [q, setQ] = useState(''), [page, setPage] = useState(1);
   const [data, load] = useData(`tickets&q=${encodeURIComponent(q)}&page=${page}`);
   const [raffles] = useData('raffles');
-  const [buyers] = useData(user.role === 'buyer' ? null : 'users');
-  const add = e => { const f = e.target; send('tickets', 'POST', fields(e), () => { f.reset(); load(); }); };
+  const [buyers] = useData(buyer ? null : 'users');
+  const [qty, setQty] = useState(1);
+  const add = e => {
+    const f = e.target;
+    send('tickets', 'POST', fields(e), r => {
+      f.reset();
+      setQty(1);
+      load();
+      alert('Your ticket number' + (r.numbers.length > 1 ? 's' : '') + ': ' + r.numbers.map(n => '#' + n).join(', '));
+    });
+  };
   const edit = t => { const number = prompt('Ticket number', t.number); if (number) send(`tickets&id=${t.id}`, 'PUT', { number, buyer_id: t.buyer_id }, load); };
   return <>
+    {buyer && <form className="row" onSubmit={add}>
+      <Select name="raffle_id" list={raffles} label="title" />
+      <input name="qty" type="number" min="1" max="10" value={qty} onChange={e => setQty(e.target.value)} />
+      <button>Buy ticket</button></form>}
     {user.role === 'seller' && <form className="row" onSubmit={add}>
       <Select name="raffle_id" list={raffles} label="title" /><input name="number" type="number" min="1" placeholder="Ticket no." required />
       <Select name="buyer_id" list={buyers?.filter(b => b.role === 'buyer')} /><button>Record sale</button></form>}
     <div className="row"><input placeholder="Search number or buyer" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} /></div>
     <div className="card scroll"><table><thead><tr><th>No.</th><th>Raffle</th><th>Buyer</th><th></th></tr></thead>
-      <tbody>{data?.rows.map(t => <tr key={t.id}><td>{t.number}</td><td>{t.raffle}</td><td>{t.buyer}</td><td>{user.role !== 'buyer' && <>
+      <tbody>{data?.rows.map(t => <tr key={t.id}><td>#{t.number}</td><td>{t.raffle}</td><td>{t.buyer}</td><td>{!buyer && <>
         <button className="ghost" onClick={() => edit(t)}>Edit</button> <button className="ghost" onClick={() => confirm('Delete ticket?') && send(`tickets&id=${t.id}`, 'DELETE', {}, load)}>Delete</button></>}</td></tr>)}</tbody></table></div>
     {data?.total > 20 && <div className="row"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>Page {page}<button disabled={page * 20 >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>}
   </>;

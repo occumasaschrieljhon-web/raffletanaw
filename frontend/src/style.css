@@ -15,3 +15,7 @@ main{padding:20px;min-width:0}header,.row{display:flex;flex-wrap:wrap;gap:8px;al
 .search{width:100%;margin-bottom:14px}
 button.pick{background:var(--panel);text-align:left;border:2px solid transparent}button.pick.on{border-color:var(--red)}
 @media(max-width:900px){.dash{grid-template-columns:1fr}}
+.stage{background:var(--panel);border-radius:18px;padding:28px 16px;text-align:center;margin-bottom:14px}
+.stage .big{font-size:5rem;line-height:1.1}.stage .winner{font-size:1.4rem;margin:0}.stage small{color:#aaa}
+.big.roll{animation:roll .3s infinite alternate;color:#ffd166}
+@keyframes roll{from{transform:translateY(-4px)}to{transform:translateY(4px)}}

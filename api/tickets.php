@@ -16,8 +16,24 @@ if ($m === 'GET') {
     'rows' => q("SELECT t.*, b.name buyer, r.title raffle $from ORDER BY t.raffle_id, t.number LIMIT 20 OFFSET $offset", $args)->fetchAll(),
   ]);
 }
+
+if ($u['role'] === 'buyer') {
+  // A buyer can only buy. The API gives the next free number, so nobody picks a taken one.
+  if ($m !== 'POST') fail('Not allowed', 403);
+  db()->beginTransaction();
+  $raffle = (int)val('raffle_id');
+  openRaffle($raffle); // locks the raffle and stops sales once a draw started
+  $qty = max(1, min(10, (int)($in['qty'] ?? 1)));
+  // The ticket keeps a seller for the records: the first seller of the raffle, or the buyer.
+  $seller = q('SELECT seller_id FROM raffle_sellers WHERE raffle_id=? LIMIT 1', [$raffle])->fetchColumn() ?: $u['id'];
+  $next = (int)q('SELECT COALESCE(MAX(number),0)+1 FROM tickets WHERE raffle_id=?', [$raffle])->fetchColumn();
+  $ins = db()->prepare('INSERT INTO tickets (raffle_id,number,buyer_id,seller_id) VALUES (?,?,?,?)');
+  for ($i = 0; $i < $qty; $i++) $ins->execute([$raffle, $next + $i, $u['id'], $seller]);
+  db()->commit();
+  out(['ok' => true, 'numbers' => range($next, $next + $qty - 1)]);
+}
+
 role('seller', 'admin');
-if ($m === 'POST') role('seller');
 db()->beginTransaction();
 $old = null;
 if ($m !== 'POST') {
