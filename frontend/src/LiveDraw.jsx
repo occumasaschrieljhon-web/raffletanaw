@@ -10,6 +10,7 @@ export default function Results({ admin }) {
   const [phase, setPhase] = useState('idle');
   const [spinning, setSpinning] = useState(0);
   const [result, setResult] = useState(null);
+  const [before, setBefore] = useState(null); // draws already on screen when the drum started
 
   // Remove a winner: the prize goes back to the list, the number stays used.
   const remove = d => confirm('Remove this winner? The prize can be drawn again, but this number will not win again.')
@@ -21,6 +22,7 @@ export default function Results({ admin }) {
     if (phase === 'spinning') return;
     if (!confirm(`Draw ${p.name}?`)) return;
     setResult(null);
+    setBefore(new Set((data?.draws || []).map(d => d.id)));
     setPhase('spinning');
     api('draws', 'POST', { prize_id: p.id }).then(({ draw: row }) => {
       const last = Number(row.number);
@@ -43,6 +45,8 @@ export default function Results({ admin }) {
   const done = data?.draws.filter(d => d.prize_id) || [];
   const latest = result || done[done.length - 1];
   const number = phase === 'idle' || phase === 'done' ? latest?.number : spinning;
+  // A new winner stays hidden until the drum stops, so nobody sees the number early.
+  const listed = (data?.draws || []).filter(d => !before || phase === 'done' || phase === 'idle' || before.has(d.id));
 
   return <>
     <div className="row"><Picker value={raffle} set={setRaffle} /></div>
@@ -63,7 +67,7 @@ export default function Results({ admin }) {
     </div>}
     {!admin && <p><small>You must buy a ticket first. Only ticket holders can win.</small></p>}
     <h2>Winners</h2>
-    <div className="cards">{data?.draws.map(d => <div className="card" key={d.id}>
+    <div className="cards">{listed.map(d => <div className="card" key={d.id}>
       <p>{d.prize || 'Removed draw'}</p><p className="big">#{d.number}</p><p>{d.winner}</p><small>{d.note}</small>
       {admin && <div className="row"><button className="ghost" onClick={() => note(d)}>Note</button>
         {d.prize_id && <button className="ghost" onClick={() => remove(d)}>Remove winner</button>}</div>}
